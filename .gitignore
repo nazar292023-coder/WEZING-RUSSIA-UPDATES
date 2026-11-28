@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.jks
+*.keystore
+*.backup
+*_backup*
+MainActivity_before_redesign.java
+social_icons_source.png
+update_settings.py
+*backup*
+*.before-*
