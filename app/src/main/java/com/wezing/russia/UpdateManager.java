@@ -119,6 +119,11 @@ public class UpdateManager {
                 String currentVersion = activity.getPackageManager()
                     .getPackageInfo(activity.getPackageName(), 0).versionName;
 
+                main.post(() -> Toast.makeText(activity,
+                    "Проверка обновления: найдено " + tag
+                    + ", установлено " + currentVersion,
+                    Toast.LENGTH_LONG).show());
+
                 if (tag.isEmpty() || compareVersions(tag, currentVersion) <= 0) {
                     main.post(this::continueWithoutUpdate);
                     return;
@@ -163,7 +168,13 @@ public class UpdateManager {
                 });
 
             } catch (Exception e) {
-                main.post(this::continueWithoutUpdate);
+                android.util.Log.e("WEZING_UPDATE", "Update check failed", e);
+                main.post(() -> {
+                    Toast.makeText(activity,
+                        "Ошибка проверки: " + e.getClass().getSimpleName(),
+                        Toast.LENGTH_LONG).show();
+                    continueWithoutUpdate();
+                });
             } finally {
                 if (connection != null) connection.disconnect();
             }
