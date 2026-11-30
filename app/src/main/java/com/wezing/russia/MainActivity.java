@@ -15,6 +15,13 @@ import android.view.*;
 import android.widget.*;
 
 public class MainActivity extends Activity {
+    private UpdateManager updateManager;
+    private String serverName = "🎄ZERO";
+    private String serverIp = "54.38.117.79";
+    private int serverPort = 1525;
+    private int serverMaxPlayers = 150;
+    private boolean updateCheckStarted = false;
+
     private Runnable internetRetry;
 
 
@@ -24,10 +31,118 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private MediaPlayer menuPlayer;
+    private android.media.SoundPool clickSoundPool;
+    private int clickSoundId;
+    private boolean clickSoundLoaded = false;
     private String activeMusicSeason = "";
     private EditText nicknameField;
+    private TextView onlineInfo;
+    private TextView serverMenuOnlineInfo;
+
+    private final Runnable serverStatusRefresh = new Runnable() {
+        @Override
+        public void run() {
+            queryServerStatus();
+            handler.postDelayed(this, 15000);
+        }
+    };
     private final Handler handler = new Handler();
     private boolean loading = true;
+
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
+    private boolean networkCallbackRegistered = false;
+
+    private final Runnable networkLossCheck = () -> {
+        if (!loading && !isFinishing() && !hasInternetConnection()) {
+            handler.removeCallbacks(serverStatusRefresh);
+            showLoadingScreen();
+        }
+    };
+
+    private void registerInternetMonitor() {
+        if (networkCallbackRegistered || android.os.Build.VERSION.SDK_INT < 23) {
+            return;
+        }
+
+        android.net.ConnectivityManager cm =
+                (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+
+        if (cm == null) return;
+
+        networkCallback = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLost(android.net.Network network) {
+                handler.removeCallbacks(networkLossCheck);
+                handler.postDelayed(networkLossCheck, 700);
+            }
+
+            @Override
+            public void onAvailable(android.net.Network network) {
+                android.net.ConnectivityManager cm =
+                        (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                android.net.NetworkCapabilities caps =
+                        cm != null ? cm.getNetworkCapabilities(network) : null;
+
+                handler.removeCallbacks(networkLossCheck);
+                if (caps != null
+                        && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    return;
+                }
+                handler.postDelayed(networkLossCheck, 700);
+            }
+
+            @Override
+            public void onCapabilitiesChanged(
+                    android.net.Network network,
+                    android.net.NetworkCapabilities capabilities) {
+
+                boolean usable =
+                        capabilities.hasCapability(
+                                android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        && capabilities.hasCapability(
+                                android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+
+                handler.removeCallbacks(networkLossCheck);
+                if (!usable) {
+                    handler.postDelayed(networkLossCheck, 700);
+                }
+            }
+        };
+
+        try {
+            android.net.NetworkRequest request =
+                    new android.net.NetworkRequest.Builder()
+                            .addCapability(
+                                    android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            .build();
+
+            cm.registerNetworkCallback(request, networkCallback);
+            networkCallbackRegistered = true;
+        } catch (Exception e) {
+            networkCallback = null;
+            networkCallbackRegistered = false;
+        }
+    }
+
+    private void unregisterInternetMonitor() {
+        if (!networkCallbackRegistered || networkCallback == null) return;
+
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+
+            if (cm != null) {
+                cm.unregisterNetworkCallback(networkCallback);
+            }
+        } catch (Exception ignored) {
+        }
+
+        networkCallback = null;
+        networkCallbackRegistered = false;
+        handler.removeCallbacks(networkLossCheck);
+    }
+
 
     private int dp(float value) {
         return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
@@ -59,6 +174,12 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setAllCaps(false);
         b.setBackground(panel(RED, 10));
+        b.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+                playClickSound();
+            }
+            return false;
+        });
         return b;
     }
 
@@ -84,6 +205,61 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    private void initClickSound() {
+        try {
+            android.media.AudioAttributes attributes =
+                    new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build();
+
+            clickSoundPool = new android.media.SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(attributes)
+                    .build();
+
+            clickSoundPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
+                if (status == 0 && sampleId == clickSoundId) {
+                    clickSoundLoaded = true;
+                }
+            });
+
+            clickSoundId = clickSoundPool.load(this, R.raw.wezing_click, 1);
+        } catch (Exception e) {
+            clickSoundLoaded = false;
+            e.printStackTrace();
+        }
+    }
+
+    private void playClickSound() {
+        try {
+            if (prefs == null ||
+                    !prefs.getBoolean("effects_enabled", true) ||
+                    clickSoundPool == null ||
+                    !clickSoundLoaded) {
+                return;
+            }
+
+            float volume = prefs.getInt("effects_volume", 65) / 100f;
+            volume = Math.max(0f, Math.min(1f, volume));
+
+            if (volume > 0f) {
+                clickSoundPool.play(
+                        clickSoundId, volume, volume, 1, 0, 1f);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseClickSound() {
+        try {
+            clickSoundLoaded = false;
+            if (clickSoundPool != null) {
+                clickSoundPool.release();
+                clickSoundPool = null;
+            }
+        } catch (Exception ignored) {}
+    }
 
     private void startMusic() {
         if (!prefs.getBoolean("music_enabled", true)) {
@@ -459,6 +635,8 @@ public class MainActivity extends Activity {
                     "music", 100, 70, "%");
             settingsToggle(body, "Звуковые эффекты",
                     "effects_enabled", true);
+            settingsSlider(body, "Громкость эффектов",
+                    "effects_volume", 100, 65, "%");
             TextView note = text(
                     "Музыка автоматически выбирается по календарю.",
                     11, Color.LTGRAY, false);
@@ -501,11 +679,7 @@ public class MainActivity extends Activity {
     private void buildMainUi() {
         FrameLayout root = new FrameLayout(this);
         try {
-            if ("winter".equals(getSelectedSeason())) {
-                root.setBackgroundResource(R.drawable.wezing_winter_fullscreen);
-            } else {
-                root.setBackgroundResource(R.drawable.wezing_background);
-            }
+            applyLauncherBackground(root, "winter".equals(getSelectedSeason()));
         } catch (Exception e) {
             root.setBackgroundColor(Color.rgb(10, 15, 25));
         }
@@ -598,7 +772,7 @@ public class MainActivity extends Activity {
         android.widget.ImageButton discord =
                 new android.widget.ImageButton(this);
         discord.setImageResource(R.drawable.social_discord);
-        
+
         discord.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         discord.setPadding(dp(6), dp(6), dp(6), dp(6));
         discord.setBackgroundColor(Color.TRANSPARENT);
@@ -671,10 +845,30 @@ public class MainActivity extends Activity {
         chooseServer.setBackground(
                 panel(Color.rgb(255, 195, 45), 9));
 
-        LinearLayout.LayoutParams chooseParams = lp(dp(32), dp(16));
+        LinearLayout.LayoutParams chooseParams = lp(dp(28), dp(14));
         chooseParams.gravity = Gravity.CENTER;
         serverPanel.addView(chooseServer, chooseParams);
         chooseServer.setOnClickListener(v -> showServerMenu());
+
+        Button supportButton = button("ПОДДЕРЖКА");
+        supportButton.setTextSize(8);
+        supportButton.setTextColor(Color.WHITE);
+        supportButton.setMinWidth(0);
+        supportButton.setMinimumWidth(0);
+        supportButton.setMinHeight(0);
+        supportButton.setMinimumHeight(0);
+        supportButton.setPadding(0, 0, 0, 0);
+        supportButton.setBackground(
+                panel(Color.rgb(180, 28, 42), 9));
+        supportButton.setContentDescription("Поддержка");
+
+        LinearLayout.LayoutParams supportParams =
+                new LinearLayout.LayoutParams(dp(100), dp(32));
+        supportParams.gravity = Gravity.CENTER;
+        supportParams.topMargin = dp(7);
+        serverPanel.addView(supportButton, supportParams);
+        supportButton.setOnClickListener(v -> showSupportDialog());
+
 
         if (!hasInternetConnection()) {
             TextView offline = text(
@@ -709,7 +903,7 @@ public class MainActivity extends Activity {
                 "ВАШ СЕРВЕР", 11, GOLD, true), lp(-1, 24));
 
         TextView server = text(
-                prefs.getString("selected_server", "🎄ZERO"),
+                prefs.getString("selected_server", serverName),
                 18, Color.rgb(25, 22, 10), true);
         server.setGravity(Gravity.CENTER);
         server.setBackground(panel(Color.rgb(255, 195, 45), 10));
@@ -720,8 +914,8 @@ public class MainActivity extends Activity {
         serverInfo.setGravity(Gravity.CENTER);
         serverCard.addView(serverInfo, lp(-1, 25));
 
-        TextView onlineInfo = text(
-                "ОНЛАЙН: 0/150", 10, Color.rgb(100, 230, 145), true);
+        onlineInfo = text(
+                "ПРОВЕРКА СЕРВЕРА...", 10, Color.LTGRAY, true);
         onlineInfo.setGravity(Gravity.CENTER);
         serverCard.addView(onlineInfo, lp(-1, 25));
 
@@ -838,11 +1032,169 @@ public class MainActivity extends Activity {
         }
 
         setContentView(root);
+        startServerStatusMonitoring();
     }
 
 
 
+
+    private void startServerStatusMonitoring() {
+        handler.removeCallbacks(serverStatusRefresh);
+        handler.post(serverStatusRefresh);
+    }
+
+    private void queryServerStatus() {
+        new Thread(() -> {
+            boolean online = false;
+            int players = 0;
+            int maxPlayers = serverMaxPlayers;
+
+            try {
+                byte[] ip = java.net.InetAddress
+                        .getByName(serverIp).getAddress();
+
+                byte[] packet = new byte[11];
+                packet[0] = 'S';
+                packet[1] = 'A';
+                packet[2] = 'M';
+                packet[3] = 'P';
+                System.arraycopy(ip, 0, packet, 4, 4);
+                packet[8] = (byte) (serverPort & 0xff);
+                packet[9] = (byte) ((serverPort >> 8) & 0xff);
+                packet[10] = 'i';
+
+                try (java.net.DatagramSocket socket =
+                             new java.net.DatagramSocket()) {
+                    socket.setSoTimeout(3000);
+                    socket.send(new java.net.DatagramPacket(
+                            packet, packet.length,
+                            java.net.InetAddress.getByName(serverIp),
+                            serverPort));
+
+                    byte[] buffer = new byte[2048];
+                    java.net.DatagramPacket response =
+                            new java.net.DatagramPacket(buffer, buffer.length);
+                    socket.receive(response);
+
+                    int length = response.getLength();
+                    if (length >= 16
+                            && buffer[0] == 'S'
+                            && buffer[1] == 'A'
+                            && buffer[2] == 'M'
+                            && buffer[3] == 'P'
+                            && buffer[10] == 'i') {
+                        java.nio.ByteBuffer data =
+                                java.nio.ByteBuffer.wrap(buffer, 12, 4)
+                                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        players = data.getShort() & 0xffff;
+                        maxPlayers = data.getShort() & 0xffff;
+                        online = maxPlayers > 0;
+                    }
+                }
+            } catch (Exception ignored) {
+                online = false;
+            }
+
+            final boolean resultOnline = online;
+            final int resultPlayers = players;
+            final int resultMax = maxPlayers;
+
+            handler.post(() -> {
+                String status = resultOnline
+                        ? "ОНЛАЙН: " + resultPlayers + "/" + resultMax
+                        : "ОФЛАЙН";
+                int color = resultOnline
+                        ? Color.rgb(100, 230, 145)
+                        : Color.rgb(230, 100, 100);
+
+                if (onlineInfo != null) {
+                    onlineInfo.setText(status);
+                    onlineInfo.setTextColor(color);
+                }
+
+                if (serverMenuOnlineInfo != null) {
+                    serverMenuOnlineInfo.setText(status);
+                    serverMenuOnlineInfo.setTextColor(color);
+                }
+            });
+        }, "WezingServerStatus").start();
+    }
+
+    private void onServerStatusScreenReady() {
+        startServerStatusMonitoring();
+    }
+
     // Выбор сезона сохраняется отдельно на телефоне игрока
+
+    private void loadServerConfig() {
+        try (java.io.InputStream input = getAssets().open("wezing/config/server.json")) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int length;
+            while ((length = input.read(buffer)) != -1) output.write(buffer, 0, length);
+
+            org.json.JSONObject json = new org.json.JSONObject(output.toString("UTF-8"));
+            String name = json.optString("name", "🎄ZERO").trim();
+            String ip = json.optString("ip", "54.38.117.79").trim();
+            int port = json.optInt("port", 1525);
+            int max = json.optInt("maxPlayers", 150);
+
+            boolean validIp = ip.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+            if (validIp) {
+                for (String part : ip.split("\\.")) {
+                    int value = Integer.parseInt(part);
+                    if (value < 0 || value > 255) validIp = false;
+                }
+            }
+            if (!name.isEmpty() && name.length() <= 30) serverName = name;
+            if (validIp) serverIp = ip;
+            if (port >= 1 && port <= 65535) serverPort = port;
+            if (max >= 1 && max <= 10000) serverMaxPlayers = max;
+        } catch (Exception e) {
+            android.util.Log.e("WEZING", "Server config error", e);
+        }
+    }
+
+    private void applyLauncherBackground(FrameLayout root, boolean winter) {
+        String asset = winter ? "wezing/backgrounds/winter.jpg"
+                              : "wezing/backgrounds/main.jpg";
+        int fallback = winter ? R.drawable.wezing_winter_fullscreen
+                              : R.drawable.wezing_background;
+        try {
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (java.io.InputStream input = getAssets().open(asset)) {
+                android.graphics.BitmapFactory.decodeStream(input, null, bounds);
+            }
+
+            int width = Math.max(1, getResources().getDisplayMetrics().widthPixels);
+            int height = Math.max(1, getResources().getDisplayMetrics().heightPixels);
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= width
+                    && bounds.outHeight / (sample * 2) >= height) sample *= 2;
+
+            android.graphics.BitmapFactory.Options options =
+                    new android.graphics.BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+
+            android.graphics.Bitmap bitmap;
+            try (java.io.InputStream input = getAssets().open(asset)) {
+                bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options);
+            }
+            if (bitmap != null) {
+                root.setBackground(new android.graphics.drawable.BitmapDrawable(
+                        getResources(), bitmap));
+            } else {
+                root.setBackgroundResource(fallback);
+            }
+        } catch (Exception e) {
+            root.setBackgroundResource(fallback);
+            android.util.Log.e("WEZING", "Background asset error", e);
+        }
+    }
+
     private String getSelectedSeason() {
         String mode = prefs.getString("season_mode", "auto");
 
@@ -985,6 +1337,232 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    private void showSupportDialog() {
+        AlertDialog dialog = new AlertDialog.Builder(this).create();
+
+        LinearLayout root = column();
+        root.setPadding(dp(14), dp(10), dp(14), dp(10));
+        root.setBackground(panel(Color.rgb(12, 10, 15), 18));
+
+        TextView title = text("ЦЕНТР ПОДДЕРЖКИ", 20, WHITE, true);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, lp(-1, 38));
+
+        TextView subtitle = text(
+            "WEZING RUSSIA  •  МЫ ПОМОЖЕМ ВАМ",
+            10, GOLD, true
+        );
+        subtitle.setGravity(Gravity.CENTER);
+        root.addView(subtitle, lp(-1, 25));
+
+        TextView hint = text("ВЫБЕРИТЕ ВАШУ ПРОБЛЕМУ", 11, Color.LTGRAY, true);
+        root.addView(hint, lp(-1, 30));
+
+        String[] categories = {
+            "Не работают кнопки",
+            "Ошибка при запуске",
+            "Проблемы с интернетом",
+            "Лаунчер вылетает",
+            "Не работает обновление",
+            "Не отображается онлайн",
+            "Не работает выбор сервера",
+            "Не сохраняется никнейм",
+            "Проблемы со звуком",
+            "Не открываются настройки",
+            "Не загружается главный экран",
+            "Другая проблема"
+        };
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(true);
+
+        LinearLayout grid = column();
+        grid.setPadding(dp(2), dp(5), dp(2), dp(5));
+
+        for (int i = 0; i < categories.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
+            for (int j = i; j < i + 2; j++) {
+                final String category = categories[j];
+
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(8), dp(5), dp(6), dp(5));
+                card.setBackground(panel(
+                    j == 11 ? Color.rgb(100, 25, 38)
+                            : Color.rgb(39, 34, 43),
+                    10
+                ));
+                card.setClickable(true);
+                card.setFocusable(true);
+
+                TextView number = new TextView(this);
+                number.setText(String.valueOf(j + 1));
+                number.setTextColor(GOLD);
+                number.setTextSize(18);
+                number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                number.setGravity(Gravity.CENTER);
+                card.addView(number, lp(25, -1));
+
+                TextView name = new TextView(this);
+                name.setText(category);
+                name.setTextColor(Color.WHITE);
+                name.setTextSize(11);
+                name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                name.setGravity(Gravity.CENTER_VERTICAL);
+                name.setMaxLines(2);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                card.addView(name, new LinearLayout.LayoutParams(0, -1, 1f));
+
+                LinearLayout.LayoutParams cardParams =
+                    new LinearLayout.LayoutParams(0, dp(58), 1f);
+                if (j == i + 1) cardParams.leftMargin = dp(6);
+                row.addView(card, cardParams);
+
+                card.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    if (category.equals("Другая проблема")) {
+                        showSupportOtherForm();
+                    } else {
+                        showSupportStatus(category);
+                    }
+                });
+            }
+
+            LinearLayout.LayoutParams rowParams = lp(-1, 58);
+            rowParams.bottomMargin = dp(7);
+            grid.addView(row, rowParams);
+        }
+
+        scroll.addView(grid, new ScrollView.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Button close = button("ЗАКРЫТЬ");
+        close.setTextColor(Color.BLACK);
+        close.setTextSize(12);
+        close.setBackground(panel(GOLD, 10));
+        LinearLayout.LayoutParams closeParams = lp(-1, 40);
+        closeParams.topMargin = dp(7);
+        root.addView(close, closeParams);
+        close.setOnClickListener(v -> dialog.dismiss());
+
+        dialog.setView(root);
+        dialog.show();
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(
+                android.R.color.transparent
+            );
+            dialog.getWindow().setLayout(
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.90f),
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.90f)
+            );
+        }
+    }
+
+    private void showSupportStatus(String category) {
+        new AlertDialog.Builder(this)
+            .setTitle(category)
+            .setMessage(
+                "Разработчики уже работают над исправлением этой проблемы.\n\n"
+                + "Пожалуйста, ожидайте. Мы стараемся сделать WEZING RUSSIA лучше!\n\n"
+                + "Официальный форум скоро будет доступен. Ожидайте!"
+            )
+            .setPositiveButton("ПОНЯТНО", null)
+            .show();
+    }
+
+    private void showSupportOtherForm() {
+        AlertDialog formDialog = new AlertDialog.Builder(this).create();
+
+        LinearLayout root = column();
+        root.setPadding(dp(18), dp(16), dp(18), dp(16));
+        root.setBackground(panel(Color.rgb(13, 10, 16), 18));
+
+        TextView title = text("ДРУГАЯ ПРОБЛЕМА", 19, GOLD, true);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, lp(-1, 42));
+
+        TextView subtitle = text(
+            "Расскажите подробнее, что произошло:",
+            12, Color.LTGRAY, false
+        );
+        root.addView(subtitle, lp(-1, 38));
+
+        EditText problem = new EditText(this);
+        problem.setSingleLine(false);
+        problem.setMinLines(5);
+        problem.setMaxLines(8);
+        problem.setGravity(Gravity.TOP | Gravity.LEFT);
+        problem.setTextSize(13);
+        problem.setTextColor(WHITE);
+        problem.setHintTextColor(Color.GRAY);
+        problem.setHint("Опишите вашу проблему здесь...");
+        problem.setPadding(dp(13), dp(12), dp(13), dp(12));
+        problem.setBackground(panel(Color.rgb(34, 27, 35), 11));
+        root.addView(problem, lp(-1, 145));
+
+        Button send = button("ОТПРАВИТЬ");
+        send.setTextColor(Color.BLACK);
+        send.setTextSize(12);
+        send.setBackground(panel(GOLD, 10));
+        LinearLayout.LayoutParams sendParams = lp(-1, 42);
+        sendParams.topMargin = dp(10);
+        root.addView(send, sendParams);
+
+        Button close = button("ЗАКРЫТЬ");
+        close.setTextColor(Color.BLACK);
+        close.setTextSize(12);
+        close.setBackground(panel(Color.rgb(75, 65, 75), 10));
+        LinearLayout.LayoutParams closeParams = lp(-1, 40);
+        closeParams.topMargin = dp(7);
+        root.addView(close, closeParams);
+        close.setOnClickListener(v -> formDialog.dismiss());
+
+        send.setOnClickListener(v -> {
+            String description = problem.getText().toString().trim();
+
+            if (description.isEmpty()) {
+                Toast.makeText(
+                    this,
+                    "Сначала опишите вашу проблему",
+                    Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+
+            formDialog.dismiss();
+
+            new AlertDialog.Builder(this)
+                .setTitle("ОБРАЩЕНИЕ")
+                .setMessage(
+                    "К сожалению, пока что нету возможности решить вашу проблему, "
+                    + "так как у нас нету официального форума. "
+                    + "Так что ждите, когда он будет!"
+                )
+                .setPositiveButton("ПОНЯТНО", null)
+                .show();
+        });
+
+        formDialog.setView(root);
+        formDialog.show();
+
+        if (formDialog.getWindow() != null) {
+            formDialog.getWindow().setBackgroundDrawableResource(
+                android.R.color.transparent
+            );
+            formDialog.getWindow().setLayout(
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.88f),
+                -2
+            );
+        }
+    }
+
     private void showServerMenu() {
         AlertDialog dialog = new AlertDialog.Builder(this).create();
 
@@ -1020,7 +1598,7 @@ public class MainActivity extends Activity {
         root.addView(scroll,
                 new LinearLayout.LayoutParams(-1, 0, 1));
 
-        String[] servers = {"🎄ZERO"};
+        String[] servers = {serverName};
 
         Runnable updateList = () -> {
             serverList.removeAllViews();
@@ -1048,10 +1626,9 @@ public class MainActivity extends Activity {
                                 9, Color.LTGRAY, true),
                         lp(-1, 25));
 
-                card.addView(
-                        text("ОНЛАЙН: НЕДОСТУПЕН",
-                                10, Color.LTGRAY, false),
-                        lp(-1, 25));
+                serverMenuOnlineInfo = text(
+                        "ПРОВЕРКА СЕРВЕРА...", 10, Color.LTGRAY, false);
+                card.addView(serverMenuOnlineInfo, lp(-1, 25));
 
                 card.setClickable(true);
                 card.setFocusable(true);
@@ -1165,96 +1742,179 @@ public class MainActivity extends Activity {
         handler.postDelayed(internetRetry, 4000);
     }
 
-    private void showOfflineScreen() {
-        loading = false;
-        stopMusic();
 
-        FrameLayout root = new FrameLayout(this);
+private void showOfflineScreen() {
+    loading = true;
+    stopMusic();
 
-        try {
-            root.setBackgroundResource(R.drawable.wezing_background);
-        } catch (Exception e) {
-            root.setBackgroundColor(Color.rgb(10, 12, 18));
-        }
+    FrameLayout root = new FrameLayout(this);
 
-        View shade = new View(this);
-        shade.setBackgroundColor(Color.argb(180, 0, 0, 0));
-        root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
-
-        setContentView(root);
-        hideSystemBars();
+    try {
+        applyLauncherBackground(root, false);
+    } catch (Exception e) {
+        root.setBackgroundColor(Color.rgb(10, 5, 10));
     }
 
+    View shade = new View(this);
+    shade.setBackgroundColor(Color.argb(220, 5, 0, 8));
+    root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
-    private void showLoadingScreen() {
+    LinearLayout content = column();
+    content.setGravity(Gravity.CENTER);
+    content.setPadding(dp(28), dp(12), dp(28), dp(12));
+
+    TextView logo = text("W", 64, RED, true);
+    logo.setIncludeFontPadding(false);
+    content.addView(logo, lp(-1, 76));
+
+    TextView title = text("НЕТ ПОДКЛЮЧЕНИЯ", 18, WHITE, true);
+    title.setMaxLines(1);
+    title.setIncludeFontPadding(false);
+    content.addView(title, lp(-1, 38));
+
+    TextView message = text(
+        "ПОДКЛЮЧИТЕ ИНТЕРНЕТ\nЛАУНЧЕР ПРОДОЛЖИТ ЗАГРУЗКУ АВТОМАТИЧЕСКИ",
+        13, Color.LTGRAY, true
+    );
+    message.setMaxLines(2);
+    message.setIncludeFontPadding(false);
+    content.addView(message, lp(-1, 52));
+
+    ProgressBar progress = new ProgressBar(
+        this, null, android.R.attr.progressBarStyleHorizontal
+    );
+    progress.setIndeterminate(true);
+    progress.setIndeterminateTintList(ColorStateList.valueOf(RED));
+
+    LinearLayout.LayoutParams progressParams = lp(-1, 9);
+    progressParams.topMargin = dp(12);
+    content.addView(progress, progressParams);
+
+    TextView status = text(
+        "ПОИСК ПОДКЛЮЧЕНИЯ К ИНТЕРНЕТУ...",
+        12, GOLD, true
+    );
+    status.setMaxLines(2);
+    status.setIncludeFontPadding(false);
+
+    LinearLayout.LayoutParams statusParams = lp(-1, 38);
+    statusParams.topMargin = dp(5);
+    content.addView(status, statusParams);
+
+    Button retry = button("ПОВТОРИТЬ");
+    retry.setTextColor(Color.BLACK);
+    retry.setTextSize(12);
+    retry.setBackground(panel(GOLD, 9));
+
+    LinearLayout.LayoutParams retryParams = lp(160, 44);
+    retryParams.topMargin = dp(8);
+    retryParams.gravity = Gravity.CENTER;
+    content.addView(retry, retryParams);
+
+    root.addView(content, new FrameLayout.LayoutParams(
+        -1, -2, Gravity.CENTER
+    ));
+
+    setContentView(root);
+    hideSystemBars();
+
+    final Runnable[] reconnectCheck = new Runnable[1];
+
+    reconnectCheck[0] = () -> {
+        if (!loading || isFinishing()) return;
+
+        if (hasInternetConnection()) {
+            handler.removeCallbacks(reconnectCheck[0]);
+            status.setText("ИНТЕРНЕТ НАЙДЕН! ПРОДОЛЖАЕМ...");
+            showLoadingScreen();
+        } else {
+            status.setText("ОЖИДАНИЕ ИНТЕРНЕТА...\nПРОВЕРКА ПРОДОЛЖАЕТСЯ");
+            handler.postDelayed(reconnectCheck[0], 1000);
+        }
+    };
+
+    retry.setOnClickListener(v -> {
+        handler.removeCallbacks(reconnectCheck[0]);
+        showLoadingScreen();
+    });
+
+    handler.postDelayed(reconnectCheck[0], 1000);
+}
+
+private void showLoadingScreen() {
+        handler.removeCallbacks(serverStatusRefresh);
+        onlineInfo = null;
+        serverMenuOnlineInfo = null;
+
         FrameLayout root = new FrameLayout(this);
 
         try {
-            root.setBackgroundResource(R.drawable.wezing_background);
+            applyLauncherBackground(root, false);
         } catch (Exception e) {
             root.setBackgroundColor(Color.rgb(10, 5, 10));
         }
 
         View shade = new View(this);
-        shade.setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                new int[] {
-                    Color.rgb(35, 0, 8),
-                    Color.rgb(12, 5, 10),
-                    Color.rgb(45, 0, 5)
-                }));
-        shade.setAlpha(0.88f);
+        android.graphics.drawable.GradientDrawable gradient =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[] {
+                                Color.rgb(55, 0, 12),
+                                Color.rgb(12, 7, 13),
+                                Color.rgb(30, 0, 7)
+                        });
+        shade.setBackground(gradient);
+        shade.setAlpha(0.91f);
         root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(30), dp(18), dp(30), dp(10));
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        content.setPadding(dp(30), dp(15), dp(30), dp(15));
 
-        LinearLayout branding = column();
+        TextView brand = text("WEZING RUSSIA", 25, RED, true);
+        brand.setGravity(Gravity.CENTER);
+        content.addView(brand, lp(-1, 42));
 
-        TextView logo = text("WEZING RUSSIA", 30, RED, true);
-        branding.addView(logo, lp(-1, 42));
+        TextView logo = text("W", 100, RED, true);
+        logo.setGravity(Gravity.CENTER);
+        logo.setTypeface(android.graphics.Typeface.create(
+                "sans-serif-black", android.graphics.Typeface.BOLD));
+        logo.setShadowLayer(dp(20), 0, 0, Color.rgb(180, 0, 25));
+        content.addView(logo, lp(-1, 115));
 
         TextView slogan = text("ИГРАЙ ПО-СВОЕМУ", 13, WHITE, true);
-        branding.addView(slogan, lp(-1, 27));
-
-        header.addView(branding,
-                new LinearLayout.LayoutParams(0, -2, 1));
-
-        TextView symbol = text("W", 104, RED, true);
-        symbol.setGravity(Gravity.CENTER);
-        symbol.setTypeface(android.graphics.Typeface.create(
-                "sans-serif-black", android.graphics.Typeface.BOLD));
-        symbol.setShadowLayer(dp(18), 0, 0, Color.rgb(170, 0, 20));
-        symbol.setScaleX(1.12f);
-        header.addView(symbol, lp(145, 115));
-
-        root.addView(header, new FrameLayout.LayoutParams(
-                -1, -2, Gravity.TOP));
-
-        LinearLayout bottom = column();
-        bottom.setPadding(dp(30), dp(10), dp(30), dp(25));
+        slogan.setGravity(Gravity.CENTER);
+        content.addView(slogan, lp(-1, 30));
 
         TextView loadingText = text(
-                "ПОДКЛЮЧЕНИЕ К ЛАУНЧЕРУ...",
-                15, WHITE, true);
-        bottom.addView(loadingText, lp(-1, 35));
+                "ЗАГРУЗКА ЛАУНЧЕРА...", 15, WHITE, true);
+        loadingText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams textParams = lp(-1, 35);
+        textParams.topMargin = dp(20);
+        content.addView(loadingText, textParams);
 
         ProgressBar progress = new ProgressBar(
-                this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(
-                ColorStateList.valueOf(RED));
-        bottom.addView(progress, lp(-1, 7));
+                this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgress(0);
+        progress.setProgressTintList(ColorStateList.valueOf(RED));
+        progress.setProgressBackgroundTintList(
+                ColorStateList.valueOf(Color.DKGRAY));
+        content.addView(progress, lp(-1, 12));
 
-        TextView status = text("", 13, Color.LTGRAY, false);
-        status.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.addView(status, lp(-1, 42));
+        TextView percent = text("0%", 14, GOLD, true);
+        percent.setGravity(Gravity.CENTER);
+        content.addView(percent, lp(-1, 30));
 
-        root.addView(bottom, new FrameLayout.LayoutParams(
-                -1, -2, Gravity.BOTTOM));
+        TextView status = text(
+                "ПРОВЕРКА ПОДКЛЮЧЕНИЯ...",
+                11, Color.LTGRAY, false);
+        status.setGravity(Gravity.CENTER);
+        content.addView(status, lp(-1, 35));
+
+        root.addView(content, new FrameLayout.LayoutParams(
+                -1, -2, Gravity.CENTER));
 
         setContentView(root);
         hideSystemBars();
@@ -1266,7 +1926,7 @@ public class MainActivity extends Activity {
         Runnable connectionCheck = new Runnable() {
             @Override
             public void run() {
-                if (!loading) return;
+                if (!loading || isFinishing()) return;
 
                 boolean connected = hasInternetConnection();
 
@@ -1274,41 +1934,51 @@ public class MainActivity extends Activity {
                     onlineSeconds[0]++;
                     offlineSeconds[0] = 0;
 
-                    // Незаметная минимальная загрузка 5 секунд.
-                    status.setText("");
+                    int targetProgress = onlineSeconds[0] * 20;
+                    android.animation.ValueAnimator animator =
+                            android.animation.ValueAnimator.ofInt(
+                                    progress.getProgress(), targetProgress);
+                    animator.setDuration(900);
+                    animator.addUpdateListener(animation -> {
+                        int value = (int) animation.getAnimatedValue();
+                        progress.setProgress(value);
+                        percent.setText(value + "%");
+                    });
+                    animator.start();
+                    status.setText("ПОДКЛЮЧЕНИЕ УСТАНОВЛЕНО");
 
                     if (onlineSeconds[0] >= 5) {
-                        loading = false;
-                        buildMainUi();
-                        startMusic();
+                        if (!updateCheckStarted && updateManager != null) {
+                            updateCheckStarted = true;
+                            updateManager.checkForUpdate(() -> {
+                                if (isFinishing()) return;
+                                loading = false;
+                                buildMainUi();
+                                startMusic();
+                                showUpdateThanksIfNeeded();
+                            });
+                        } else {
+                            loading = false;
+                            buildMainUi();
+                            startMusic();
+                            showUpdateThanksIfNeeded();
+                        }
                         return;
                     }
                 } else {
                     onlineSeconds[0] = 0;
+                    progress.setProgress(0);
+                    percent.setText("0%");
                     offlineSeconds[0]++;
 
                     int remaining = 15 - offlineSeconds[0];
 
                     if (remaining > 0) {
                         status.setText(
-                                "Переподключение через "
-                                + remaining + " секунд");
+                                "ПЕРЕПОДКЛЮЧЕНИЕ ЧЕРЕЗ "
+                                + remaining + " СЕК.");
                     } else {
-                        loading = false;
                         showOfflineScreen();
-
-                        new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("НЕТ ПОДКЛЮЧЕНИЯ")
-                                .setMessage(
-                                        "На данный момент у вас отсутствует "
-                                        + "подключение к интернету.\n\n"
-                                        + "Проверьте сеть или попробуйте "
-                                        + "использовать VPN.")
-                                .setPositiveButton(
-                                        "ПОВТОРИТЬ",
-                                        (dialog, which) ->
-                                                showLoadingScreen())
-                                .show();
                         return;
                     }
                 }
@@ -1318,6 +1988,69 @@ public class MainActivity extends Activity {
         };
 
         handler.postDelayed(connectionCheck, 1000);
+    }
+
+    private void showUpdateThanksIfNeeded() {
+        if (prefs == null || !prefs.getBoolean("show_update_thanks", false)) {
+            return;
+        }
+
+        prefs.edit().putBoolean("show_update_thanks", false).apply();
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER);
+        layout.setPadding(dp(12), dp(8), dp(12), dp(8));
+        layout.setBackground(panel(Color.rgb(17, 17, 21), 16));
+
+        TextView heading = text("WEZING RUSSIA", 14, RED, true);
+        heading.setGravity(Gravity.CENTER);
+        layout.addView(heading, lp(-1, dp(22)));
+
+        TextView thanks = text("СПАСИБО, ЧТО ВЫ С НАМИ!", 11, WHITE, true);
+        thanks.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams thanksParams = lp(-1, dp(22));
+        thanksParams.topMargin = dp(5);
+        layout.addView(thanks, thanksParams);
+
+        TextView message = text(
+                "Спасибо за поддержку нашего проекта ♥",
+                10, WHITE, false
+        );
+        message.setGravity(Gravity.CENTER);
+        message.setPadding(dp(2), dp(2), dp(2), dp(4));
+        layout.addView(message, lp(-1, -2));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(layout)
+                .setCancelable(false)
+                .create();
+
+        TextView button = text("ПРОДОЛЖИТЬ", 10, Color.rgb(25, 25, 25), true);
+        button.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable buttonBg =
+                new android.graphics.drawable.GradientDrawable();
+        buttonBg.setColor(Color.rgb(255, 190, 65));
+        buttonBg.setCornerRadius(dp(9));
+        button.setBackground(buttonBg);
+        button.setClickable(true);
+        button.setFocusable(true);
+
+        LinearLayout.LayoutParams buttonParams = lp(dp(180), dp(30));
+        buttonParams.gravity = Gravity.CENTER_HORIZONTAL;
+        buttonParams.topMargin = dp(5);
+        layout.addView(button, buttonParams);
+
+        button.setOnClickListener(v -> dialog.dismiss());
+
+        dialog.show();
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int width = Math.min(screenWidth - dp(40), dp(360));
+            dialog.getWindow().setLayout(width, dp(190));
+        }
     }
 
     private void hideSystemBars() {
@@ -1337,6 +2070,9 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences(
                 "wezing_settings", MODE_PRIVATE);
+        initClickSound();
+        loadServerConfig();
+        updateManager = new UpdateManager(this);
 
         setRequestedOrientation(
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
@@ -1353,9 +2089,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        registerInternetMonitor();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (!loading) startMusic();
+        if (updateManager != null) updateManager.onResume();
     }
 
     @Override
@@ -1365,9 +2108,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        unregisterInternetMonitor();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        unregisterInternetMonitor();
         handler.removeCallbacksAndMessages(null);
         releaseMusic();
+        releaseClickSound();
         super.onDestroy();
     }
 }
