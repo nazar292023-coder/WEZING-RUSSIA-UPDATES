@@ -174,12 +174,7 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setAllCaps(false);
         b.setBackground(panel(RED, 10));
-        b.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
-                playClickSound();
-            }
-            return false;
-        });
+        enableClickSound(b);
         return b;
     }
 
@@ -249,6 +244,17 @@ public class MainActivity extends Activity {
                         clickSoundId, volume, volume, 1, 0, 1f);
             }
         } catch (Exception ignored) {}
+    }
+
+    private void enableClickSound(View view) {
+        if (view == null) return;
+        view.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_UP
+                    && v.isPressed()) {
+                playClickSound();
+            }
+            return false;
+        });
     }
 
     private void releaseClickSound() {
@@ -463,6 +469,8 @@ public class MainActivity extends Activity {
             tabs.addView(tab, tabParams);
             tabViews[i] = tab;
 
+            enableClickSound(tab);
+
             tab.setOnClickListener(v -> {
                 for (TextView item : tabViews) {
                     item.setBackground(panel(
@@ -479,12 +487,17 @@ public class MainActivity extends Activity {
 
         tabViews[0].performClick();
 
+        enableClickSound(close);
+
         close.setOnClickListener(v -> dialog.dismiss());
+        enableClickSound(done);
         done.setOnClickListener(v -> {
             Toast.makeText(this, "Настройки сохранены",
                     Toast.LENGTH_SHORT).show();
             dialog.dismiss();
         });
+
+        enableClickSound(reset);
 
         reset.setOnClickListener(v -> {
             prefs.edit()
@@ -766,6 +779,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams telegramParams = lp(31, 31);
         telegramParams.leftMargin = dp(3);
         top.addView(telegram, telegramParams);
+        enableClickSound(telegram);
         telegram.setOnClickListener(v ->
                 openLink("https://t.me/WezingRussia_crmp"));
 
@@ -779,6 +793,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams discordParams = lp(31, 31);
         discordParams.leftMargin = dp(8);
         top.addView(discord, discordParams);
+        enableClickSound(discord);
         discord.setOnClickListener(v ->
                 Toast.makeText(this, "Нас пока нет в Discord",
                         Toast.LENGTH_SHORT).show());
@@ -792,6 +807,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams vkParams = lp(31, 31);
         vkParams.leftMargin = dp(8);
         top.addView(vk, vkParams);
+        enableClickSound(vk);
         vk.setOnClickListener(v ->
                 Toast.makeText(this, "Нас пока нет во ВКонтакте",
                         Toast.LENGTH_SHORT).show());
@@ -801,6 +817,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams seasonParams = lp(58, 31);
         seasonParams.leftMargin = dp(8);
         top.addView(seasonButton, seasonParams);
+        enableClickSound(seasonButton);
         seasonButton.setOnClickListener(v -> showSeasonMenu());
 
         android.widget.ImageButton settings =
@@ -813,6 +830,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams settingsParams = lp(31, 31);
         settingsParams.leftMargin = dp(8);
         top.addView(settings, settingsParams);
+        enableClickSound(settings);
         settings.setOnClickListener(v -> showSettings());
 
         page.addView(top, lp(-1, 51));
@@ -848,6 +866,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams chooseParams = lp(dp(28), dp(14));
         chooseParams.gravity = Gravity.CENTER;
         serverPanel.addView(chooseServer, chooseParams);
+        enableClickSound(chooseServer);
         chooseServer.setOnClickListener(v -> showServerMenu());
 
         Button supportButton = button("ПОДДЕРЖКА");
@@ -867,6 +886,7 @@ public class MainActivity extends Activity {
         supportParams.gravity = Gravity.CENTER;
         supportParams.topMargin = dp(7);
         serverPanel.addView(supportButton, supportParams);
+        enableClickSound(supportButton);
         supportButton.setOnClickListener(v -> showSupportDialog());
 
 
@@ -929,6 +949,8 @@ public class MainActivity extends Activity {
         play.setTextColor(Color.rgb(25, 22, 10));
         play.setBackground(panel(Color.rgb(255, 195, 45), 10));
         right.addView(play, lp(-1, 38));
+
+        enableClickSound(play);
 
         play.setOnClickListener(v -> {
             if (!hasInternetConnection()) {
@@ -1005,7 +1027,7 @@ public class MainActivity extends Activity {
                     } else {
                         loadingDialog.dismiss();
 
-                        new AlertDialog.Builder(
+                        AlertDialog dialog = new AlertDialog.Builder(
                                 MainActivity.this)
                                 .setTitle("WEZING RUSSIA")
                                 .setMessage(
@@ -1013,7 +1035,13 @@ public class MainActivity extends Activity {
                                         + "Следите за новостями проекта.\n"
                                         + "Разработчик Keva_God сообщит вам об обновлении.")
                                 .setPositiveButton("ПОНЯТНО", null)
-                                .show();
+                                .create();
+        dialog.setOnShowListener(d -> {
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        });
+        dialog.show();
                     }
                 }
             };
@@ -1274,7 +1302,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
             if (values[i].equals(current)) selected = i;
         }
 
-        new AlertDialog.Builder(this)
+        AlertDialog seasonDialog = new AlertDialog.Builder(this)
                 .setTitle("ВЫБОР СЕЗОНА")
                 .setSingleChoiceItems(names, selected, (dialog, which) -> {
                     prefs.edit()
@@ -1290,7 +1318,14 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
                             Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("ЗАКРЫТЬ", null)
-                .show();
+                .create();
+
+        seasonDialog.setOnShowListener(d ->
+                enableClickSound(
+                        seasonDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                )
+        );
+        seasonDialog.show();
     }
 
 
@@ -1469,6 +1504,8 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
                 if (j == i + 1) cardParams.leftMargin = dp(6);
                 row.addView(card, cardParams);
 
+                enableClickSound(card);
+
                 card.setOnClickListener(v -> {
                     dialog.dismiss();
                     if (category.equals("Другая проблема")) {
@@ -1494,6 +1531,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
         LinearLayout.LayoutParams closeParams = lp(-1, 40);
         closeParams.topMargin = dp(7);
         root.addView(close, closeParams);
+        enableClickSound(close);
         close.setOnClickListener(v -> dialog.dismiss());
 
         dialog.setView(root);
@@ -1511,7 +1549,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
     }
 
     private void showSupportStatus(String category) {
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle(category)
             .setMessage(
                 "Разработчики уже работают над исправлением этой проблемы.\n\n"
@@ -1519,7 +1557,13 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
                 + "Официальный форум скоро будет доступен. Ожидайте!"
             )
             .setPositiveButton("ПОНЯТНО", null)
-            .show();
+            .create();
+        dialog.setOnShowListener(d -> {
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        });
+        dialog.show();
     }
 
     private void showSupportOtherForm() {
@@ -1567,7 +1611,10 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
         LinearLayout.LayoutParams closeParams = lp(-1, 40);
         closeParams.topMargin = dp(7);
         root.addView(close, closeParams);
+        enableClickSound(close);
         close.setOnClickListener(v -> formDialog.dismiss());
+
+        enableClickSound(send);
 
         send.setOnClickListener(v -> {
             String description = problem.getText().toString().trim();
@@ -1583,7 +1630,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
 
             formDialog.dismiss();
 
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("ОБРАЩЕНИЕ")
                 .setMessage(
                     "К сожалению, пока что нету возможности решить вашу проблему, "
@@ -1591,7 +1638,13 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
                     + "Так что ждите, когда он будет!"
                 )
                 .setPositiveButton("ПОНЯТНО", null)
-                .show();
+                .create();
+        dialog.setOnShowListener(d -> {
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_POSITIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEGATIVE));
+            enableClickSound(dialog.getButton(AlertDialog.BUTTON_NEUTRAL));
+        });
+        dialog.show();
         });
 
         formDialog.setView(root);
@@ -1677,6 +1730,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
 
                 card.setClickable(true);
                 card.setFocusable(true);
+                enableClickSound(card);
                 card.setOnClickListener(v -> {
                     prefs.edit()
                             .putString("selected_server", name)
@@ -1723,6 +1777,7 @@ private void applyLauncherBackground(FrameLayout root, boolean winter) {
         Button close = button("ЗАКРЫТЬ");
         close.setTextSize(11);
         root.addView(close, lp(-1, 42));
+        enableClickSound(close);
         close.setOnClickListener(v -> dialog.dismiss());
 
         dialog.setView(root);
@@ -1878,6 +1933,8 @@ private void showOfflineScreen() {
         }
     };
 
+    enableClickSound(retry);
+
     retry.setOnClickListener(v -> {
         handler.removeCallbacks(reconnectCheck[0]);
         showLoadingScreen();
@@ -1920,17 +1977,6 @@ private void showLoadingScreen() {
         TextView brand = text("WEZING RUSSIA", 25, RED, true);
         brand.setGravity(Gravity.CENTER);
         content.addView(brand, lp(-1, 42));
-
-        TextView logo = text("W", 100, RED, true);
-        logo.setGravity(Gravity.CENTER);
-        logo.setTypeface(android.graphics.Typeface.create(
-                "sans-serif-black", android.graphics.Typeface.BOLD));
-        logo.setShadowLayer(dp(20), 0, 0, Color.rgb(180, 0, 25));
-        content.addView(logo, lp(-1, 115));
-
-        TextView slogan = text("ИГРАЙ ПО-СВОЕМУ", 13, WHITE, true);
-        slogan.setGravity(Gravity.CENTER);
-        content.addView(slogan, lp(-1, 30));
 
         TextView loadingText = text(
                 "ЗАГРУЗКА ЛАУНЧЕРА...", 15, WHITE, true);
@@ -2085,6 +2131,8 @@ private void showLoadingScreen() {
         buttonParams.gravity = Gravity.CENTER_HORIZONTAL;
         buttonParams.topMargin = dp(5);
         layout.addView(button, buttonParams);
+
+        enableClickSound(button);
 
         button.setOnClickListener(v -> dialog.dismiss());
 
