@@ -2004,11 +2004,20 @@ private void showLoadingScreen() {
         status.setGravity(Gravity.CENTER);
         content.addView(status, lp(-1, 35));
 
-        root.addView(content, new FrameLayout.LayoutParams(
-                -1, -2, Gravity.CENTER));
+        FrameLayout.LayoutParams contentParams =
+                new FrameLayout.LayoutParams(
+                        -1, -2,
+                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        root.addView(content, contentParams);
 
         setContentView(root);
         hideSystemBars();
+
+        root.post(() -> {
+            int bottomPosition = root.getHeight()
+                    - content.getHeight() - dp(32);
+            content.setY(Math.max(0, bottomPosition));
+        });
         loading = true;
 
         final int[] onlineSeconds = {0};
