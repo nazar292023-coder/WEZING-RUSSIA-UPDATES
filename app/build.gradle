@@ -10,7 +10,7 @@ android {
         applicationId 'com.wezing.russia'
         minSdk 23
         targetSdk 35
-        versionCode 25
-        versionName '16.42'
+        versionCode 26
+        versionName '16.43'
     }
 }

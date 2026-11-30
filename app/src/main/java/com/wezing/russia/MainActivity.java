@@ -958,8 +958,7 @@ public class MainActivity extends Activity {
             loadingLayout.setGravity(Gravity.CENTER);
             loadingLayout.setPadding(
                     dp(24), dp(24), dp(24), dp(24));
-            loadingLayout.setBackground(
-                    panel(Color.rgb(12, 16, 27), 16));
+            loadingLayout.setBackground(getLoadingBackgroundDrawable());
 
             TextView loadingTitle = text(
                     "WEZING RUSSIA", 21, WHITE, true);
@@ -1155,7 +1154,53 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void applyLauncherBackground(FrameLayout root, boolean winter) {
+
+private android.graphics.drawable.Drawable getLoadingBackgroundDrawable() {
+    try {
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+
+        try (java.io.InputStream input =
+                getAssets().open("wezing/backgrounds/loading.jpg")) {
+            android.graphics.BitmapFactory.decodeStream(input, null, bounds);
+        }
+
+        int width = Math.max(1, getResources().getDisplayMetrics().widthPixels);
+        int height = Math.max(1, getResources().getDisplayMetrics().heightPixels);
+        int sample = 1;
+
+        while (bounds.outWidth / (sample * 2) >= width
+                && bounds.outHeight / (sample * 2) >= height) {
+            sample *= 2;
+        }
+
+        android.graphics.BitmapFactory.Options options =
+                new android.graphics.BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+
+        android.graphics.Bitmap bitmap;
+        try (java.io.InputStream input =
+                getAssets().open("wezing/backgrounds/loading.jpg")) {
+            bitmap = android.graphics.BitmapFactory.decodeStream(input, null, options);
+        }
+
+        if (bitmap != null) {
+            return new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
+        }
+    } catch (Exception e) {
+        android.util.Log.e("WEZING", "Loading background error", e);
+    }
+
+    return new android.graphics.drawable.ColorDrawable(Color.rgb(10, 5, 10));
+}
+
+private void applyLoadingBackground(FrameLayout root) {
+    root.setBackground(getLoadingBackgroundDrawable());
+}
+
+private void applyLauncherBackground(FrameLayout root, boolean winter) {
         String asset = winter ? "wezing/backgrounds/winter.jpg"
                               : "wezing/backgrounds/main.jpg";
         int fallback = winter ? R.drawable.wezing_winter_fullscreen
@@ -1750,13 +1795,13 @@ private void showOfflineScreen() {
     FrameLayout root = new FrameLayout(this);
 
     try {
-        applyLauncherBackground(root, false);
+        applyLoadingBackground(root);
     } catch (Exception e) {
         root.setBackgroundColor(Color.rgb(10, 5, 10));
     }
 
     View shade = new View(this);
-    shade.setBackgroundColor(Color.argb(220, 5, 0, 8));
+    shade.setBackgroundColor(Color.argb(100, 5, 0, 8));
     root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
     LinearLayout content = column();
@@ -1849,7 +1894,7 @@ private void showLoadingScreen() {
         FrameLayout root = new FrameLayout(this);
 
         try {
-            applyLauncherBackground(root, false);
+            applyLoadingBackground(root);
         } catch (Exception e) {
             root.setBackgroundColor(Color.rgb(10, 5, 10));
         }
@@ -1864,7 +1909,7 @@ private void showLoadingScreen() {
                                 Color.rgb(30, 0, 7)
                         });
         shade.setBackground(gradient);
-        shade.setAlpha(0.91f);
+        shade.setAlpha(0.42f);
         root.addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout content = new LinearLayout(this);
