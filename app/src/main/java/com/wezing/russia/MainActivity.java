@@ -980,7 +980,7 @@ public class MainActivity extends Activity {
             loadingLayout.setGravity(Gravity.CENTER);
             loadingLayout.setPadding(
                     dp(24), dp(24), dp(24), dp(24));
-            loadingLayout.setBackground(getLoadingBackgroundDrawable());
+            loadingLayout.setBackground(new android.graphics.drawable.ColorDrawable(Color.rgb(10, 5, 10)));
 
             TextView loadingTitle = text(
                     "WEZING RUSSIA", 21, WHITE, true);
